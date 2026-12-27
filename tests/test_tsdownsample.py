@@ -97,6 +97,18 @@ def test_serialization_pickle(downsampler: AbstractDownsampler):
     assert np.all(orig_downsampled == dc_downsampled)
 
 
+@pytest.mark.parametrize("downsampler", [M4Downsampler(), NaNM4Downsampler()])
+@pytest.mark.parametrize("parallel", [False, True])
+@pytest.mark.parametrize("n, n_out", [(50, 44), (1000, 52), (1003, 44), (50, 52)])
+@pytest.mark.parametrize("last", [-1.0, 1.0])
+def test_m4_preserves_last_sample(downsampler, parallel, n, n_out, last):
+    arr = np.zeros(n)
+    arr[-1] = last
+    result = downsampler.downsample(arr, n_out=n_out, parallel=parallel)
+    assert result[0] == 0
+    assert result[-1] == n - 1
+
+
 @pytest.mark.parametrize("downsampler", generate_rust_downsamplers())
 def test_rust_downsampler(downsampler: AbstractDownsampler):
     """Test the Rust downsamplers."""
