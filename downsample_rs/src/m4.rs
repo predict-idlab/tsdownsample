@@ -120,7 +120,12 @@ pub(crate) fn m4_generic<T: Copy + PartialOrd>(
         // Decided to use multiplication instead of adding to the accumulator (end)
         // as multiplication seems to be less prone to rounding errors.
         let end: f64 = block_size * (i + 1) as f64;
-        let end_idx: usize = end as usize + 1;
+        // Rounding must not exclude the final sample from the last bin.
+        let end_idx: usize = if i + 1 == n_out / 4 {
+            arr.len()
+        } else {
+            end as usize + 1
+        };
 
         let (min_index, max_index) = f_argminmax(&arr[start_idx..end_idx]);
 
@@ -164,9 +169,13 @@ pub(crate) fn m4_generic_parallel<T: Copy + PartialOrd + Send + Sync>(
         sampled_indices
             .par_chunks_exact_mut(4)
             .for_each(|sampled_index_chunk| {
-                let i: f64 = unsafe { *sampled_index_chunk.get_unchecked(0) >> 2 } as f64;
-                let start_idx: usize = (block_size * i) as usize + (i != 0.0) as usize;
-                let end_idx: usize = (block_size * (i + 1.0)) as usize + 1;
+                let i: usize = unsafe { *sampled_index_chunk.get_unchecked(0) >> 2 };
+                let start_idx: usize = (block_size * i as f64) as usize + (i != 0) as usize;
+                let end_idx: usize = if i + 1 == n_out / 4 {
+                    arr.len()
+                } else {
+                    (block_size * (i + 1) as f64) as usize + 1
+                };
 
                 let (min_index, max_index) = f_argminmax(&arr[start_idx..end_idx]);
 
@@ -292,6 +301,7 @@ mod tests {
 
     use super::{m4_with_x, m4_without_x};
     use super::{m4_with_x_parallel, m4_without_x_parallel};
+    use super::{m4_without_x_nan, m4_without_x_parallel_nan};
 
     use dev_utils::utils;
 
@@ -306,6 +316,26 @@ mod tests {
     #[case(200)]
     #[case(204)]
     fn n_outs(#[case] n_out: usize) {}
+
+    #[rstest]
+    #[case(50, 44)]
+    #[case(1000, 52)]
+    #[case(1003, 44)]
+    #[case(50, 52)]
+    fn test_m4_without_x_last_bin(#[case] n: usize, #[case] n_out: usize) {
+        for last in [-1.0, 1.0] {
+            let mut arr = vec![0.0_f64; n];
+            arr[n - 1] = last;
+            for sampled in [
+                m4_without_x(&arr, n_out),
+                m4_without_x_parallel(&arr, n_out),
+                m4_without_x_nan(&arr, n_out),
+                m4_without_x_parallel_nan(&arr, n_out),
+            ] {
+                assert_eq!(sampled.last(), Some(&(n - 1)));
+            }
+        }
+    }
 
     #[test]
     fn test_m4_scalar_without_x_correct() {
